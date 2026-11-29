@@ -12,6 +12,10 @@ Output is one JSON object on stdout:
   {"repos": [{"id", "name", "count", "installed", "packages", ...}], "total": N}
 Each package is {"name", "from", "to"} for a versioned update, or
 {"name", "behind"} for a git checkout (plugins/themes have no version).
+The hexciri-dev-checkout entry is the one exception: it carries both,
+{"name", "behind", "from", "to"}, where from/to are the checked-out
+commit and the upstream tip as short SHAs, so the tooltip's versioned
+System section can render commit -> commit instead of undefined.
 The "system" repo combines the Arch repo packages with Hexciri itself:
 its count is the repo count, plus a hexciri-dev-checkout entry when a
 Hexciri checkout is behind its upstream, and "hexciriPending" is true
@@ -60,10 +64,20 @@ THEMES_DIR = Path(os.path.expanduser("~")) / ".config" / "hexciri" / "themes"
 # Anything outside this shape is not a ref and must never reach rev-list.
 SAFE_GIT_REF_RE = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
 
+# A short SHA from `git rev-parse --short` (7 chars, auto-extended on
+# ambiguity, up to a full 40). Anything outside this shape is not a SHA
+# and must never reach the tooltip.
+SHORT_SHA_RE = re.compile(r"[0-9a-f]{7,40}")
+
 
 def is_safe_git_ref(ref):
     """True when ref is a plain branch ref or a full SHA, not an injection."""
     return bool(SAFE_GIT_REF_RE.fullmatch(ref)) and ".." not in ref
+
+
+def is_short_sha(value):
+    """True when value is a plain hex short SHA from rev-parse."""
+    return bool(value) and bool(SHORT_SHA_RE.fullmatch(value))
 
 
 def is_under(path, base):
@@ -386,7 +400,13 @@ def check_themes(dirs):
 
 
 def _checkout_behind(checkout):
-    """A behind entry for one Hexciri checkout dir, else None."""
+    """A behind entry for one Hexciri checkout dir, else None.
+
+    The entry carries the checked-out commit as "from" and the upstream
+    tip as "to" (short SHAs), alongside the behind count: the tooltip
+    renders the System section as versioned (old -> new), so a
+    behind-only entry shows "undefined -> undefined" there.
+    """
     if not checkout.is_dir() or not (checkout / ".git").is_dir():
         return None
     upstream = run_git(
@@ -410,7 +430,17 @@ def _checkout_behind(checkout):
     count = (behind.stdout or "").strip() if behind is not None and behind.returncode == 0 else ""
     if not count.isdigit() or count == "0":
         return None
-    return {"name": "hexciri-dev-checkout", "behind": int(count)}
+    entry = {"name": "hexciri-dev-checkout", "behind": int(count)}
+    # Both ends or neither: if either SHA fails to resolve, keep the
+    # behind-only entry rather than a half-filled one.
+    head = run_git(["rev-parse", "--short", "HEAD"], checkout, timeout=15)
+    tip = run_git(["rev-parse", "--short", ref], checkout, timeout=15)
+    head_sha = (head.stdout or "").strip() if head is not None and head.returncode == 0 else ""
+    tip_sha = (tip.stdout or "").strip() if tip is not None and tip.returncode == 0 else ""
+    if is_short_sha(head_sha) and is_short_sha(tip_sha):
+        entry["from"] = head_sha[:MAX_VER_LEN]
+        entry["to"] = tip_sha[:MAX_VER_LEN]
+    return entry
 
 
 def hexciri_checkout_behind():

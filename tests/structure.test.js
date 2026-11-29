@@ -226,4 +226,65 @@ test("the scanner emits the combined system repo and per-source flags", () => {
   assert.doesNotMatch(scanner, /OMARCHY_ALLOW_DIRECT_PACMAN/)
   assert.match(scanner, /"repos": repos/)
   assert.match(scanner, /"total": total/)
+  // The hexciri-dev-checkout entry carries both ends as short SHAs, so
+  // the tooltip's versioned System section renders commit -> commit
+  // instead of undefined -> undefined.
+  assert.match(scanner, /rev-parse", "--short", "HEAD"/)
+  assert.match(scanner, /rev-parse", "--short", ref/)
+  assert.match(scanner, /is_short_sha/)
+  assert.match(scanner, /\["from"\] = head_sha/)
+  assert.match(scanner, /\["to"\] = tip_sha/)
+})
+
+test("behind entries keep their commit pair through the model", () => {
+  const Model = require("../Model.js")
+  const raw = JSON.stringify({
+    repos: [
+      {
+        id: "system",
+        name: "System",
+        count: 3,
+        installed: true,
+        packages: [
+          { name: "hexciri-dev-checkout", behind: 4, from: "abc1234", to: "def5678" },
+          { name: "cef", from: "156.0.30-2", to: "158.0.6-1" },
+        ],
+      },
+      {
+        id: "plugins",
+        name: "Plugins & Themes",
+        count: 1,
+        installed: true,
+        packages: [{ name: "pizza.dirty.clock", behind: 2 }],
+      },
+    ],
+    total: 4,
+  })
+  const parsed = Model.parseRepoList(raw)
+  const system = parsed.repos.find((repo) => repo.id === "system")
+  const checkout = system.packages.find((pkg) => pkg.name === "hexciri-dev-checkout")
+  assert.equal(checkout.behind, 4)
+  assert.equal(checkout.from, "abc1234")
+  assert.equal(checkout.to, "def5678")
+  // Versioned rows are untouched.
+  const cef = system.packages.find((pkg) => pkg.name === "cef")
+  assert.equal(cef.from, "156.0.30-2")
+  assert.equal(cef.to, "158.0.6-1")
+  // A behind-only entry stays behind-only: no from/to keys at all.
+  const plugins = parsed.repos.find((repo) => repo.id === "plugins")
+  assert.equal(plugins.packages[0].behind, 2)
+  assert.equal("from" in plugins.packages[0], false)
+  assert.equal("to" in plugins.packages[0], false)
+  // A half pair (from without to) is dropped, never rendered half-filled.
+  const half = Model.parseRepoList(JSON.stringify({
+    repos: [{
+      id: "system", name: "System", count: 1, installed: true,
+      packages: [{ name: "hexciri-dev-checkout", behind: 1, from: "abc1234" }],
+    }],
+    total: 1,
+  }))
+  const halfEntry = half.repos[0].packages[0]
+  assert.equal(halfEntry.behind, 1)
+  assert.equal("from" in halfEntry, false)
+  assert.equal("to" in halfEntry, false)
 })

@@ -95,7 +95,18 @@ function parseRepoList(raw) {
         if (!name) continue
         var behind = count(sourcePackage.behind, MAX_COUNT)
         if (behind > 0) {
-          packages.push({ name: name, behind: behind })
+          // A behind entry is a git checkout with no versions — except
+          // hexciri-dev-checkout, whose scanner entry also carries the
+          // checked-out commit (from) and the upstream tip (to) as short
+          // SHAs. Pass the pair through when both are present so the
+          // tooltip's versioned System section renders commit -> commit
+          // instead of undefined -> undefined. Behind-only entries
+          // (plugins/themes) are unchanged.
+          var entry = { name: name, behind: behind }
+          var from = text(sourcePackage.from, MAX_VER_LEN)
+          var to = text(sourcePackage.to, MAX_VER_LEN)
+          if (from && to) { entry.from = from; entry.to = to }
+          packages.push(entry)
         } else {
           packages.push({
             name: name,

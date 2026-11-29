@@ -94,8 +94,12 @@ class TestHexciriCheckoutBehind(unittest.TestCase):
 
         def fake_run_git(args, cwd, timeout=15):
             calls.append(args)
-            if args[0] == "rev-parse":
+            if args[0] == "rev-parse" and "--abbrev-ref" in args:
                 return fake_result(ref_rc, ref_stdout)
+            if args[0] == "rev-parse" and "--short" in args:
+                # HEAD resolves to the checked-out commit, any other ref
+                # to the upstream tip.
+                return fake_result(0, "abc1234\n" if args[-1] == "HEAD" else "def5678\n")
             if args[0] == "fetch":
                 return fake_result(0)
             if args[0] == "rev-list":
@@ -110,8 +114,37 @@ class TestHexciriCheckoutBehind(unittest.TestCase):
 
     def test_valid_ref_counts_behind(self):
         entry, calls = self.run_checkout("origin/main\n")
-        self.assertEqual(entry, {"name": "hexciri-dev-checkout", "behind": 4})
+        self.assertEqual(
+            entry,
+            {"name": "hexciri-dev-checkout", "behind": 4, "from": "abc1234", "to": "def5678"},
+        )
         self.assertIn(["rev-list", "--count", "HEAD..origin/main"], calls)
+        self.assertIn(["rev-parse", "--short", "HEAD"], calls)
+        self.assertIn(["rev-parse", "--short", "origin/main"], calls)
+
+    def test_sha_resolution_failure_falls_back_to_behind_only(self):
+        # If either end fails to resolve, the entry stays behind-only
+        # rather than half-filled (no "abc1234 -> " row).
+        calls = []
+
+        def fake_run_git(args, cwd, timeout=15):
+            calls.append(args)
+            if args[0] == "rev-parse" and "--abbrev-ref" in args:
+                return fake_result(0, "origin/main\n")
+            if args[0] == "rev-parse" and "--short" in args:
+                return fake_result(1)
+            if args[0] == "fetch":
+                return fake_result(0)
+            if args[0] == "rev-list":
+                return fake_result(0, "4\n")
+            return fake_result(1)
+
+        with patch.dict(
+            os.environ,
+            {"HEXCIRI_PATH": str(self.checkout), "HOME": self.tmp.name},
+        ), patch.object(check_updates, "run_git", side_effect=fake_run_git):
+            entry = check_updates.hexciri_checkout_behind()
+        self.assertEqual(entry, {"name": "hexciri-dev-checkout", "behind": 4})
 
     def test_nyx_clone_fallback_when_no_dev_checkout(self):
         # No HEXCIRI_PATH (packaged build): the ~/.local/opt/hexciri-nyx
@@ -121,8 +154,10 @@ class TestHexciriCheckoutBehind(unittest.TestCase):
         (clone / ".git").mkdir(parents=True)
 
         def fake_run_git(args, cwd, timeout=15):
-            if args[0] == "rev-parse":
+            if args[0] == "rev-parse" and "--abbrev-ref" in args:
                 return fake_result(0, "origin/nyx\n")
+            if args[0] == "rev-parse" and "--short" in args:
+                return fake_result(0, "abc1234\n" if args[-1] == "HEAD" else "def5678\n")
             if args[0] == "fetch":
                 return fake_result(0)
             if args[0] == "rev-list":
@@ -135,7 +170,7 @@ class TestHexciriCheckoutBehind(unittest.TestCase):
         ):
             self.assertEqual(
                 check_updates.hexciri_checkout_behind(),
-                {"name": "hexciri-dev-checkout", "behind": 2},
+                {"name": "hexciri-dev-checkout", "behind": 2, "from": "abc1234", "to": "def5678"},
             )
 
     def test_packaged_build_with_no_clone_is_none(self):
@@ -147,17 +182,22 @@ class TestHexciriCheckoutBehind(unittest.TestCase):
 
     def test_full_sha_ref_is_accepted(self):
         entry, _ = self.run_checkout("a" * 40 + "\n")
-        self.assertEqual(entry, {"name": "hexciri-dev-checkout", "behind": 4})
+        self.assertEqual(
+            entry,
+            {"name": "hexciri-dev-checkout", "behind": 4, "from": "abc1234", "to": "def5678"},
+        )
 
     def test_malicious_ref_is_rejected_before_rev_list(self):
         entry, calls = self.run_checkout("origin/main --upload-pack=touch /tmp/pwned\n")
         self.assertIsNone(entry)
         self.assertFalse(any(args[0] == "rev-list" for args in calls))
+        self.assertFalse(any(args[0] == "rev-parse" and "--short" in args for args in calls))
 
     def test_dotdot_ref_is_rejected(self):
         entry, calls = self.run_checkout("origin/../../etc/passwd\n")
         self.assertIsNone(entry)
         self.assertFalse(any(args[0] == "rev-list" for args in calls))
+        self.assertFalse(any(args[0] == "rev-parse" and "--short" in args for args in calls))
 
     def test_goes_through_run_git_not_raw_run(self):
         with patch.dict(
