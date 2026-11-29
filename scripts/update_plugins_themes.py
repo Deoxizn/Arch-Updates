@@ -13,6 +13,8 @@ fast-forward-only pull, so a theme with local changes fails cleanly
 instead of merging.
 
 Prints what it updated, what was already up to date, and what failed.
+Progress lines are printed as it goes (one per plugin/theme checked and
+updated), so a terminal running it is never blank while the fetches run.
 Exits 0 when everything that needed updating succeeded (or nothing
 needed it), 1 when any update failed.
 """
@@ -191,30 +193,44 @@ def main():
     unchecked = []
     failed = []
 
+    print("Checking plugins and themes for updates...", flush=True)
+
     for dir_path in theme_dirs():
+        print(f"Checking theme {dir_path.name}...", flush=True)
         count = theme_behind_count(dir_path)
         if count is None:
+            print(f"Could not check theme {dir_path.name}", flush=True)
             unchecked.append(dir_path.name)
             continue
         if count == 0:
+            print(f"Up to date: {dir_path.name}", flush=True)
             up_to_date.append(dir_path.name)
             continue
+        print(f"Updating theme {dir_path.name} ({count} behind)...", flush=True)
         if update_theme(dir_path):
+            print(f"Updated theme {dir_path.name}", flush=True)
             updated.append(dir_path.name)
         else:
+            print(f"Failed to update theme {dir_path.name}", flush=True)
             failed.append(dir_path.name)
 
     for dir_path in git_plugin_dirs():
+        print(f"Checking plugin {dir_path.name}...", flush=True)
         count = plugin_behind_count(dir_path)
         if count is None:
+            print(f"Could not check plugin {dir_path.name}", flush=True)
             unchecked.append(dir_path.name)
             continue
         if count == 0:
+            print(f"Up to date: {dir_path.name}", flush=True)
             up_to_date.append(dir_path.name)
             continue
+        print(f"Updating plugin {dir_path.name} ({count} behind)...", flush=True)
         if update_plugin(dir_path):
+            print(f"Updated plugin {dir_path.name}", flush=True)
             updated.append(dir_path.name)
         else:
+            print(f"Failed to update plugin {dir_path.name}", flush=True)
             failed.append(dir_path.name)
 
     if updated:
