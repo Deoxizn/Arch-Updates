@@ -58,7 +58,11 @@ test("the System section updates with hexciri update, never bare pacman", () => 
   assert.match(model, /if \(id === "plugins"\) \{/)
   assert.match(model, /return "python3 " \+ script/)
   assert.match(model, /return "hexciri plugin update --yes; hexciri theme update"/)
-  assert.match(model, /if \(id === "mise"\) return "MISE_MINIMUM_RELEASE_AGE=0 mise up"/)
+  // Mise runs the managed step, not bare `mise up`: the widget calls
+  // hexciri-update-mise, which runs the same `MISE_MINIMUM_RELEASE_AGE=0
+  // mise up` the system update's mise path uses, with output captured and
+  // one status line on success.
+  assert.match(model, /if \(id === "mise"\) return "hexciri-update-mise"/)
   // The AUR helper is a fixed enum: an unknown helper yields no command.
   assert.match(model, /AUR_HELPERS/)
   assert.match(model, /if \(AUR_HELPERS\.indexOf\(helper\) === -1\) return ""/)

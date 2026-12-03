@@ -66,7 +66,15 @@ function updateCommandFor(repo, updateScriptPath) {
     if (script) return "python3 " + script
     return "hexciri plugin update --yes; hexciri theme update"
   }
-  if (id === "mise") return "MISE_MINIMUM_RELEASE_AGE=0 mise up"
+  // Mise runs the managed step, not bare `mise up`: hexciri-update-mise
+  // runs the same `MISE_MINIMUM_RELEASE_AGE=0 mise up` but captures the
+  // output, prints one status line on success, and shows the full log on
+  // failure. The button and the system update then run the same code, so
+  // a per-tool failure reads the same from either path. (2026-12-03:
+  // bare `mise up` from the button failed mid-run with a few per-tool
+  // errors and only a bare Failed line; the managed step is the one the
+  // system update's mise path uses.)
+  if (id === "mise") return "hexciri-update-mise"
   return ""
 }
 
