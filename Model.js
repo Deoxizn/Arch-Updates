@@ -61,9 +61,14 @@ function updateCommandFor(repo, updateScriptPath) {
     // plugin and theme first and only pulls the ones behind upstream.
     // The blanket `hexciri plugin update --yes; hexciri theme update`
     // touches every plugin and pulls every theme on each run. It stays
-    // as the fallback when the widget did not pass a script path.
+    // as the fallback when the widget did not pass a script path, and
+    // when the script file itself is missing: updateScriptPath is a
+    // hardcoded string, so it is never empty even when the file is
+    // absent, and a bare `python3 <missing>` fails at launch with no
+    // fallback. The test keeps the selective update when the script
+    // is there and runs the manual command that works when it is not.
     var script = String(updateScriptPath || "")
-    if (script) return "python3 " + script
+    if (script) return "if [ -f " + script + " ]; then python3 " + script + "; else hexciri plugin update --yes; hexciri theme update; fi"
     return "hexciri plugin update --yes; hexciri theme update"
   }
   // Mise runs the managed step, not bare `mise up`: hexciri-update-mise
